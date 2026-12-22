@@ -1,0 +1,36 @@
+{
+  "name": "signaldesk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Incident response and privacy-safe service status publishing with lifecycle state machine and deduplicated notification delivery",
+  "packageManager": "pnpm@12.4.1",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @signaldesk/api --filter @signaldesk/web dev",
+    "dev:api": "pnpm --filter @signaldesk/api dev",
+    "dev:web": "pnpm --filter @signaldesk/web dev",
+    "dev:worker": "pnpm --filter @signaldesk/worker dev",
+    "build": "pnpm --filter @signaldesk/contracts build && pnpm --filter @signaldesk/api build && pnpm --filter @signaldesk/worker build && pnpm --filter @signaldesk/web build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint . --ext .ts,.tsx",
+    "format:check": "prettier --check \"**/*.{ts,tsx,json,md,yaml}\"",
+    "test": "vitest run tests/",
+    "test:unit": "vitest run tests/unit",
+    "test:integration": "vitest run tests/integration",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:push": "prisma db push",
+    "db:seed": "tsx prisma/seed.ts"
+  },
+  "devDependencies": {
+    "@prisma/client": "^6.2.1",
+    "prisma": "^6.2.1",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^2.1.8"
+  }
+}
+

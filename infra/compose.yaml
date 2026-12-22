@@ -1,0 +1,61 @@
+name: signaldesk-infra
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: signaldesk-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: signaldesk_user
+      POSTGRES_PASSWORD: signaldesk_pass
+      POSTGRES_DB: signaldesk_db
+    ports:
+      - '5441:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U signaldesk_user -d signaldesk_db']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: signaldesk-redis
+    restart: unless-stopped
+    ports:
+      - '6388:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: signaldesk-mailpit
+    restart: unless-stopped
+    ports:
+      - '8034:8025' # Web UI
+      - '1034:1025' # SMTP port
+    environment:
+      MP_MAX_MESSAGES: 500
+
+  minio:
+    image: minio/minio:latest
+    container_name: signaldesk-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadminpassword
+    ports:
+      - '9018:9000' # S3 API
+      - '9019:9001' # Web Console
+    volumes:
+      - minio_data:/data
+
+volumes:
+  postgres_data:
+  minio_data:
+

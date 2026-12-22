@@ -1,0 +1,356 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum OrgRole {
+  ORG_OWNER
+  COMMANDER
+  RESPONDER
+  COMMUNICATIONS_MANAGER
+  READER
+}
+
+enum ServiceStatus {
+  OPERATIONAL
+  DEGRADED_PERFORMANCE
+  PARTIAL_OUTAGE
+  MAJOR_OUTAGE
+  UNDER_MAINTENANCE
+}
+
+enum IncidentSeverity {
+  SEV1_CRITICAL
+  SEV2_MAJOR
+  SEV3_MODERATE
+  SEV4_LOW
+}
+
+enum IncidentState {
+  INVESTIGATING
+  IDENTIFIED
+  MONITORING
+  RESOLVED
+}
+
+enum TimelineEntryType {
+  STATUS_CHANGE
+  INVESTIGATION_NOTE
+  RESPONDER_ASSIGNED
+  SEVERITY_CHANGED
+  EXTERNAL_DEPENDENCY
+}
+
+enum PublicUpdateState {
+  DRAFT
+  PUBLISHED
+}
+
+enum MaintenanceState {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum SubscriptionState {
+  PENDING_VERIFICATION
+  ACTIVE
+  UNSUBSCRIBED
+}
+
+model Organization {
+  id                  String               @id @default(uuid())
+  slug                String               @unique
+  name                String
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+
+  members             User[]
+  services            Service[]
+  incidents           Incident[]
+  maintenanceWindows  MaintenanceWindow[]
+  subscriptions       StatusSubscription[]
+
+  @@map("organizations")
+}
+
+model User {
+  id             String        @id @default(uuid())
+  email          String        @unique
+  passwordHash   String
+  displayName    String
+  role           OrgRole       @default(RESPONDER)
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  isVerified     Boolean       @default(true)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  sessions       Session[]
+  commandedIncidents Incident[] @relation("IncidentCommander")
+  assignedIncidents  IncidentResponder[]
+  timelineEntries    TimelineEntry[]
+  publicUpdates      PublicUpdate[]
+  auditLogs          AuditLog[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@map("sessions")
+}
+
+model Service {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  ownerTeam      String
+  publicVisible  Boolean         @default(true)
+  manualStatus   ServiceStatus   @default(OPERATIONAL)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  dependencies        ServiceDependency[]  @relation("ServiceDependsOn")
+  dependents          ServiceDependency[]  @relation("ServiceRequiredBy")
+  incidentServices    IncidentService[]
+  maintenanceServices MaintenanceService[]
+
+  @@unique([organizationId, name])
+  @@map("services")
+}
+
+model ServiceDependency {
+  id             String   @id @default(uuid())
+  organizationId String
+  serviceId      String
+  service        Service  @relation("ServiceDependsOn", fields: [serviceId], references: [id], onDelete: Cascade)
+  dependsOnId    String
+  dependsOn      Service  @relation("ServiceRequiredBy", fields: [dependsOnId], references: [id], onDelete: Cascade)
+  createdAt      DateTime @default(now())
+
+  @@unique([serviceId, dependsOnId])
+  @@map("service_dependencies")
+}
+
+model Incident {
+  id             String            @id @default(uuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  number         Int
+  title          String
+  severity       IncidentSeverity  @default(SEV2_MAJOR)
+  state          IncidentState     @default(INVESTIGATING)
+  declaredAt     DateTime          @default(now())
+  acknowledgedAt DateTime?
+  resolvedAt     DateTime?
+  commanderId    String
+  commander      User              @relation("IncidentCommander", fields: [commanderId], references: [id])
+  version        Int               @default(1)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  services        IncidentService[]
+  responders      IncidentResponder[]
+  timelineEntries TimelineEntry[]
+  publicUpdates   PublicUpdate[]
+  postmortem      Postmortem?
+
+  @@unique([organizationId, number])
+  @@map("incidents")
+}
+
+model IncidentService {
+  id             String   @id @default(uuid())
+  organizationId String
+  incidentId     String
+  incident       Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  serviceId      String
+  service        Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  impactLevel    String   @default("MAJOR")
+  createdAt      DateTime @default(now())
+
+  @@unique([incidentId, serviceId])
+  @@map("incident_services")
+}
+
+model IncidentResponder {
+  id             String   @id @default(uuid())
+  organizationId String
+  incidentId     String
+  incident       Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String   @default("Primary Responder")
+  assignedAt     DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  @@unique([incidentId, userId])
+  @@map("incident_responders")
+}
+
+model TimelineEntry {
+  id             String            @id @default(uuid())
+  organizationId String
+  incidentId     String
+  incident       Incident          @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  type           TimelineEntryType @default(INVESTIGATION_NOTE)
+  body           String
+  authorId       String
+  author         User              @relation(fields: [authorId], references: [id])
+  occurredAt     DateTime          @default(now())
+  createdAt      DateTime          @default(now())
+
+  @@map("timeline_entries")
+}
+
+model PublicUpdate {
+  id             String            @id @default(uuid())
+  organizationId String
+  incidentId     String
+  incident       Incident          @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  body           String
+  state          PublicUpdateState @default(DRAFT)
+  publishedAt    DateTime?
+  authorId       String
+  author         User              @relation(fields: [authorId], references: [id])
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  deliveries     SubscriptionDelivery[]
+
+  @@map("public_updates")
+}
+
+model MaintenanceWindow {
+  id                String               @id @default(uuid())
+  organizationId    String
+  organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  title             String
+  publicDescription String?
+  state             MaintenanceState     @default(SCHEDULED)
+  startsAt          DateTime
+  endsAt            DateTime
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
+
+  affectedServices  MaintenanceService[]
+
+  @@map("maintenance_windows")
+}
+
+model MaintenanceService {
+  id                  String            @id @default(uuid())
+  maintenanceWindowId String
+  maintenanceWindow   MaintenanceWindow @relation(fields: [maintenanceWindowId], references: [id], onDelete: Cascade)
+  serviceId           String
+  service             Service           @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  createdAt           DateTime          @default(now())
+
+  @@unique([maintenanceWindowId, serviceId])
+  @@map("maintenance_services")
+}
+
+model StatusSubscription {
+  id              String            @id @default(uuid())
+  organizationId  String
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  emailNormalized String
+  tokenHash       String
+  state           SubscriptionState @default(PENDING_VERIFICATION)
+  verifiedAt      DateTime?
+  unsubscribedAt  DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  deliveries      SubscriptionDelivery[]
+
+  @@unique([organizationId, emailNormalized])
+  @@map("status_subscriptions")
+}
+
+model SubscriptionDelivery {
+  id                String             @id @default(uuid())
+  subscriptionId    String
+  subscription      StatusSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  publicUpdateId    String
+  publicUpdate      PublicUpdate       @relation(fields: [publicUpdateId], references: [id], onDelete: Cascade)
+  providerMessageId String?
+  state             String             @default("SENT") // SENT, FAILED
+  deliveredAt       DateTime           @default(now())
+  createdAt         DateTime           @default(now())
+
+  @@unique([subscriptionId, publicUpdateId])
+  @@map("subscription_deliveries")
+}
+
+model Postmortem {
+  id                    String       @id @default(uuid())
+  incidentId            String       @unique
+  incident              Incident     @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  organizationId        String
+  summary               String
+  contributingFactors   String
+  publishedInternallyAt DateTime?
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+
+  actionItems           ActionItem[]
+
+  @@map("postmortems")
+}
+
+model ActionItem {
+  id           String     @id @default(uuid())
+  postmortemId String
+  postmortem   Postmortem @relation(fields: [postmortemId], references: [id], onDelete: Cascade)
+  description  String
+  ownerName    String
+  state        String     @default("OPEN") // OPEN, IN_PROGRESS, COMPLETED
+  dueAt        DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  @@map("action_items")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  organizationId String
+  actorId        String?
+  actor          User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  action         String
+  resourceType   String
+  resourceId     String?
+  metadata       String?
+  createdAt      DateTime @default(now())
+
+  @@map("audit_logs")
+}
+
+model OutboxEvent {
+  id            String   @id @default(uuid())
+  aggregateType String
+  aggregateId   String
+  eventType     String
+  payload       String   // JSON string
+  state         String   @default("PENDING") // PENDING, DISPATCHED, FAILED
+  retryCount    Int      @default(0)
+  createdAt     DateTime @default(now())
+
+  @@map("outbox_events")
+}
+
